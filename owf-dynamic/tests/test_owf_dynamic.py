@@ -233,8 +233,33 @@ class TestWorkerProbes(unittest.TestCase):
             hdr = ('{"__metadata__": {"nest": ' + deep_json + "}}").encode("utf-8")
             st_path.write_bytes(struct.pack("<Q", len(hdr)) + hdr)
 
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, r"exceeds safe limit \(512\)"):
                 worker._read_safetensors_header_only(st_path)
+
+            escaped_str_json = (
+                '{"a": "\\"' + ("{" * 600) + '\\\\\\"' + ("]" * 600) + '", "b": "[{{}}]", "c": "\\\\"}'
+            )
+            parsed_escaped = worker._safe_json_loads(escaped_str_json)
+            self.assertEqual(parsed_escaped["b"], "[{{}}]")
+            self.assertEqual(parsed_escaped["c"], "\\")
+
+            with self.assertRaisesRegex(ValueError, r"exceeds safe limit \(512\)"):
+                worker._safe_json_loads(deep_json)
+
+            with mock.patch("json.loads", side_effect=RecursionError("mock")):
+                with self.assertRaisesRegex(ValueError, r"exceeds safe limit \(512\)"):
+                    worker._safe_json_loads("{}")
+
+            (root / "config_deep.json").write_text(('{"a":' * 3500) + "1" + ("}" * 3500), encoding="utf-8")
+            cfg_res = worker.probe_config(root)
+            self.assertTrue(
+                any(
+                    f["type"] == "T2_PARSE_ERROR"
+                    and f["file"] == "config_deep.json"
+                    and "exceeds safe limit" in f["detail"]
+                    for f in cfg_res["findings"]
+                )
+            )
 
             res = worker.probe_templates(root)
             self.assertTrue(any(f["type"] == "T3_READ_ERROR" for f in res["findings"]))

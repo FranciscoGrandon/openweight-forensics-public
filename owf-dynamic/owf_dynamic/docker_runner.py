@@ -863,7 +863,7 @@ def run_dynamic_audit(
 
             try:
                 dynamic_result = json.loads(result_file.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
                 parse_err = dict(static_assessed)
                 parse_err.update({
                     "scanner": "owf-dynamic",

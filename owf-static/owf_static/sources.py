@@ -40,6 +40,40 @@ PICKLE_ARTIFACT_EXTENSIONS: tuple[str, ...] = (
 )
 
 MAX_HF_SMALL_PICKLE_BYTES: int = 50 * 1024 * 1024  # 50 MiB
+MAX_JSON_DEPTH: int = 512
+
+
+def _safe_json_loads(raw_text: str, max_depth: int = MAX_JSON_DEPTH) -> Any:
+    """Parsea JSON de forma determinista O(N) limitando la profundidad antes de json.loads."""
+    depth = 0
+    in_string = False
+    escaped = False
+
+    for ch in raw_text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+
+        if ch == '"':
+            in_string = True
+        elif ch in ("{", "["):
+            depth += 1
+            if depth > max_depth:
+                raise ValueError(f"JSON nesting exceeds safe limit ({max_depth})")
+        elif ch in ("}", "]"):
+            if depth > 0:
+                depth -= 1
+
+    try:
+        return json.loads(raw_text)
+    except RecursionError as exc:
+        raise ValueError(f"JSON nesting exceeds safe limit ({max_depth})") from exc
+
 
 MODEL_ARTIFACT_EXTENSIONS: set[str] = {
     ".gguf",
@@ -253,8 +287,8 @@ def _collect_ollama_blobs_from_manifest(
     """Resuelve los blobs y metadatos referenciados por un manifest Ollama (v1/v2/list)."""
     files_out.add(manifest_path.resolve())
     try:
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        data = _safe_json_loads(manifest_path.read_text(encoding="utf-8"), max_depth=MAX_JSON_DEPTH)
+    except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return
     if not isinstance(data, dict):
         return
