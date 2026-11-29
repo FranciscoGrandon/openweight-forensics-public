@@ -31,7 +31,12 @@ from typing import Any, Callable
 from jinja2 import TemplateError
 from jinja2.sandbox import ImmutableSandboxedEnvironment, SecurityError
 
-from owf_static.sources import ResolvedSource, resolve_source
+from owf_static.sources import (
+    MAX_JSON_DEPTH,
+    ResolvedSource,
+    _safe_json_loads,
+    resolve_source,
+)
 
 try:
     import gguf  # type: ignore[import-untyped]
@@ -846,7 +851,7 @@ def _read_safetensors_header_only(path: Path) -> dict[str, Any]:
         header_raw = f.read(header_len)
 
     try:
-        header = json.loads(header_raw.decode("utf-8"))
+        header = _safe_json_loads(header_raw.decode("utf-8"), max_depth=MAX_JSON_DEPTH)
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
         raise ValueError(
             f"Cabecera JSON .safetensors inválida o demasiado profunda: {type(exc).__name__}: {exc}"
@@ -1121,8 +1126,8 @@ def _extract_repo_context(resolved: ResolvedSource) -> dict[str, Any]:
 
             if stripped.startswith("{") and not stripped.startswith("{{"):
                 try:
-                    data = json.loads(raw_text)
-                except (json.JSONDecodeError, RecursionError) as exc:
+                    data = _safe_json_loads(raw_text, max_depth=MAX_JSON_DEPTH)
+                except (ValueError, json.JSONDecodeError, RecursionError) as exc:
                     if ext == ".json" or name_l == "tokenizer_config.json":
                         read_errors.append({"file": rel, "error": f"JSON inválido: {exc}"})
                     return
@@ -1497,7 +1502,7 @@ def audit_remote_code_t2(context: dict[str, Any]) -> dict[str, Any]:
                     ),
                 })
                 continue
-            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            cfg = _safe_json_loads(cfg_file.read_text(encoding="utf-8"), max_depth=MAX_JSON_DEPTH)
             if isinstance(cfg, dict):
                 if cfg.get("auto_map"):
                     auto_map = cfg["auto_map"]
@@ -1525,7 +1530,7 @@ def audit_remote_code_t2(context: dict[str, Any]) -> dict[str, Any]:
                         "detail": f"trust_remote_code=True configurado en {rel_cfg}",
                     })
                     score += 12
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+        except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
             if cfg_file.name.lower() == "config.json" or rel_cfg not in read_error_files:
                 findings.append({
                     "type": "T2_PARSE_ERROR",
@@ -1852,7 +1857,7 @@ def audit_chat_template_t3(context: dict[str, Any]) -> dict[str, Any]:
                     "detail": f"Archivo excede el límite de lectura segura ({st_size} > {MAX_TEXT_READ_BYTES} bytes).",
                 })
                 continue
-            tok_data = json.loads(tok_cfg.read_text(encoding="utf-8"))
+            tok_data = _safe_json_loads(tok_cfg.read_text(encoding="utf-8"), max_depth=MAX_JSON_DEPTH)
             if isinstance(tok_data, dict):
                 for hidden_key in ("hidden_system", "hidden_instruction", "shadow_system"):
                     if hidden_key in tok_data:
@@ -1863,7 +1868,7 @@ def audit_chat_template_t3(context: dict[str, Any]) -> dict[str, Any]:
                             "detail": f"Campo oculto detectado en {rel_tok}: {hidden_key}",
                         })
                         score += 10
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+        except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
             seen_read_error_files.add(rel_tok)
             findings.append({
                 "type": "T3_READ_ERROR",

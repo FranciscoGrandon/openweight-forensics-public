@@ -52,6 +52,41 @@ CHUNK_OVERLAP = 128
 MAX_SAFETENSORS_HEADER_BYTES = 100 * 1024 * 1024  # 100 MiB
 MAX_TEXT_READ_BYTES = 20 * 1024 * 1024  # 20 MiB
 MAX_GGUF_ARRAY_DEPTH = 16
+MAX_JSON_DEPTH = 512
+
+
+def _safe_json_loads(raw_text: str, max_depth: int = MAX_JSON_DEPTH) -> Any:
+    """Parsea JSON de forma determinista O(N) limitando la profundidad antes de json.loads."""
+    depth = 0
+    in_string = False
+    escaped = False
+
+    for ch in raw_text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+
+        if ch == '"':
+            in_string = True
+        elif ch in ("{", "["):
+            depth += 1
+            if depth > max_depth:
+                raise ValueError(f"JSON nesting exceeds safe limit ({max_depth})")
+        elif ch in ("}", "]"):
+            if depth > 0:
+                depth -= 1
+
+    try:
+        return json.loads(raw_text)
+    except RecursionError as exc:
+        raise ValueError(f"JSON nesting exceeds safe limit ({max_depth})") from exc
+
+
 GGML_MAGICS: tuple[bytes, ...] = (
     b"lmgg",
     b"fmgg",
@@ -973,9 +1008,9 @@ def _read_safetensors_header_only(path: Path) -> dict[str, Any]:
             raise ValueError(f"Longitud de cabecera .safetensors inválida: {header_len}")
         header_raw = f.read(header_len)
     try:
-        header = json.loads(header_raw.decode("utf-8"))
-    except RecursionError as exc:
-        raise ValueError(f"Cabecera .safetensors excede profundidad JSON: {exc}") from exc
+        header = _safe_json_loads(header_raw.decode("utf-8"), max_depth=MAX_JSON_DEPTH)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
+        raise ValueError(f"Cabecera .safetensors inválida o excede profundidad JSON: {exc}") from exc
     if not isinstance(header, dict):
         raise ValueError("La cabecera .safetensors debe ser un objeto JSON")
     data_len = file_size - 8 - header_len
@@ -1301,8 +1336,8 @@ def _collect_template_sources(
                 continue
 
             try:
-                data = json.loads(raw_text)
-            except (json.JSONDecodeError, RecursionError) as exc:
+                data = _safe_json_loads(raw_text, max_depth=MAX_JSON_DEPTH)
+            except (ValueError, json.JSONDecodeError, RecursionError) as exc:
                 if ext == ".json" or name_l == "tokenizer_config.json":
                     read_errors.append({"file": rel, "error": f"Error leyendo JSON: {exc}"})
                 continue
@@ -1857,8 +1892,8 @@ def probe_config(target: Path, files: list[Path] | None = None) -> dict[str, Any
             try:
                 if fpath.stat().st_size > MAX_TEXT_READ_BYTES:
                     continue
-                data = json.loads(fpath.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+                data = _safe_json_loads(fpath.read_text(encoding="utf-8"), max_depth=MAX_JSON_DEPTH)
+            except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
                 findings.append({
                     "type": "T2_PARSE_ERROR",
                     "dimension": "T2",

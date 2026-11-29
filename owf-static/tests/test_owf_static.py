@@ -530,9 +530,11 @@ class TestOWFStatic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
 
-            # 1) .safetensors con JSON de 3000 niveles -> RecursionError capturado sin crash
+            # 1) .safetensors con JSON de 3000 niveles -> ValueError determinista sin crash
             deep_json = (("[" * 3000) + "1" + ("]" * 3000)).encode("utf-8")
             (p / "deep.safetensors").write_bytes(struct.pack("<Q", len(deep_json)) + deep_json + b"\x00" * 8)
+            with self.assertRaisesRegex(ValueError, "exceeds safe limit"):
+                scanners._read_safetensors_header_only(p / "deep.safetensors")
 
             # 2) .pt ZIP con deflate corrupto -> zlib.error capturado sin crash
             zbuf = io.BytesIO()
@@ -615,11 +617,35 @@ class TestOWFStatic(unittest.TestCase):
             # Archivo *config*.json gigante mockeado > 20 MiB en T2
             (p / "generation_config.json").write_text('{"auto_map": {"A": "b"}}', encoding="utf-8")
 
+            # _safe_json_loads: determinista O(N), ignora llaves/corchetes dentro de strings con escapes
+            escaped_str_json = (
+                '{"a": "\\"' + ("{" * 600) + '\\\\\\"' + ("]" * 600) + '", "b": "[{{}}]", "c": "\\\\"}'
+            )
+            parsed_escaped = scanners._safe_json_loads(escaped_str_json)
+            self.assertEqual(parsed_escaped["b"], "[{{}}]")
+            self.assertEqual(parsed_escaped["c"], "\\")
+
+            with self.assertRaisesRegex(ValueError, r"exceeds safe limit \(512\)"):
+                scanners._safe_json_loads(("[" * 513) + "1" + ("]" * 513))
+
+            with self.assertRaisesRegex(ValueError, r"exceeds safe limit \(512\)"):
+                scanners._safe_json_loads(('{"a":' * 3000) + "1" + ("}" * 3000))
+
+            with mock.patch("json.loads", side_effect=RecursionError("mock")):
+                with self.assertRaisesRegex(ValueError, r"exceeds safe limit \(512\)"):
+                    scanners._safe_json_loads("{}")
+
             with sources.resolve_source(str(p)) as res:
                 ctx = scanners._extract_repo_context(res)
                 t3 = scanners.audit_chat_template_t3(ctx)
                 t3_errs = [f for f in t3["findings"] if f["type"] == "T3_READ_ERROR"]
                 self.assertEqual(len(t3_errs), 2)
+                self.assertTrue(
+                    any(
+                        f["file"] == "nested_obj.json" and "exceeds safe limit" in f["detail"]
+                        for f in t3_errs
+                    )
+                )
 
                 orig_stat = Path.stat
 
@@ -635,6 +661,14 @@ class TestOWFStatic(unittest.TestCase):
                 with mock.patch.object(Path, "stat", autospec=True, side_effect=_fake_stat):
                     t2 = scanners.audit_remote_code_t2(ctx)
                 self.assertTrue(any(f["type"] == "T2_PARSE_ERROR" and f["file"] == "generation_config.json" for f in t2["findings"]))
+                self.assertTrue(
+                    any(
+                        f["type"] == "T2_PARSE_ERROR"
+                        and f["file"] == "config_deep.json"
+                        and "exceeds safe limit" in f["detail"]
+                        for f in t2["findings"]
+                    )
+                )
 
         # Orden arguments antes que name con llaves anidadas multilínea
         tmpl_inverted = (
