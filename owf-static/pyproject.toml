@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "owf-static"
+version = "1.0.0"
+description = "Auditoría forense estática de seguridad para modelos de IA open-weight (T1-T5, GGUF, Safetensors, Ollama, LM Studio y Hugging Face)."
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [
+    { name = "Francisco Grandón Vergara" },
+]
+keywords = [
+    "ai-security",
+    "open-weight",
+    "llm-security",
+    "pickle",
+    "ssti",
+    "gguf",
+    "safetensors",
+    "static-analysis",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+dependencies = [
+    "jinja2>=3.1.4",
+    "picklescan>=1.0.0",
+    "huggingface_hub>=0.24.0",
+    "gguf>=0.10.0",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+owf-static = "owf_static.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["owf_static*"]

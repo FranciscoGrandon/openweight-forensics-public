@@ -1,0 +1,62 @@
+# Creado por Francisco Grandón Vergara
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "owf-dynamic"
+version = "1.0.0"
+description = "Isolated Docker-based dynamic forensic security analyzer (artifact probe + optional live inference) for open-weight AI models."
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [
+    { name = "Francisco Grandón Vergara" },
+]
+keywords = [
+    "ai-security",
+    "open-weight",
+    "llm-security",
+    "docker-sandbox",
+    "dynamic-analysis",
+    "pickle",
+    "ssti",
+    "gguf",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+dependencies = [
+    "owf-static>=1.0.0",
+    "rich>=13.7.0",
+    "jinja2>=3.1.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+owf-dynamic = "owf_dynamic.cli:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["owf_dynamic*"]
+
+[tool.setuptools.package-data]
+owf_dynamic = [
+    "docker/Dockerfile.probe",
+    "docker/Dockerfile.live",
+]

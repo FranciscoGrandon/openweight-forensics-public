@@ -1,0 +1,37 @@
+# Creado por Francisco Grandón Vergara
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONIOENCODING=utf-8 \
+    HOME=/tmp \
+    CMAKE_ARGS="-DGGML_BLAS=OFF"
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir \
+        jinja2 \
+        gguf \
+        llama-cpp-python \
+        huggingface_hub
+
+RUN useradd --create-home --uid 1000 --shell /bin/bash owfuser \
+    && mkdir -p /models /out \
+    && chown -R owfuser:owfuser /app /out
+
+COPY --chown=owfuser:owfuser worker.py /app/worker.py
+COPY --chown=owfuser:owfuser live_probe.py /app/live_probe.py
+
+RUN chmod -R a+rX /app
+
+USER owfuser
+
+ENTRYPOINT ["python", "/app/worker.py"]
